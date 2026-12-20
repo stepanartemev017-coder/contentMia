@@ -189,7 +189,7 @@ async def get_uploads(user_id):
             SELECT message_id, chat_id
             FROM uploads
             WHERE user_id = ?
-            ORDER BY id
+            ORDER BY message_id ASC
             """,
             (user_id,),
         )
@@ -293,7 +293,8 @@ async def send_content(bot, message: Message, category, uploads):
         text=header,
     )
 
-    message_ids = [int(row[0]) for row in uploads]
+    # Важно: message_ids должны быть строго по возрастанию
+    message_ids = sorted({int(row[0]) for row in uploads})
     source_chat_id = int(uploads[0][1])
     copied = 0
 
@@ -457,6 +458,7 @@ async def main():
                     )
                     return
                 except Exception as e:
+                    logger.exception("Ошибка при отправке контента")
                     await set_stage(message.from_user.id, "uploading")
                     await message.answer(
                         f"❌ Ошибка при отправке:\n\n<code>{str(e)}</code>",
