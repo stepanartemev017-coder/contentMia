@@ -157,6 +157,15 @@ async def create_session(user_id, category, chat_id):
         await db.commit()
 
 
+async def set_stage(user_id, stage):
+    async with aiosqlite.connect(DB_NAME) as db:
+        await db.execute(
+            "UPDATE sessions SET stage = ? WHERE user_id = ?",
+            (stage, user_id),
+        )
+        await db.commit()
+
+
 async def add_upload(user_id, chat_id, message_id):
     async with aiosqlite.connect(DB_NAME) as db:
         await db.execute(
@@ -306,7 +315,7 @@ async def send_content(bot, message: Message, category, uploads):
 # ==================================================
 
 async def main():
-    if not BOT_TOKEN or BOT_TOKEN == "ВСТАВЬ_СЮДА_ТОКЕН_БОТА":
+    if not BOT_TOKEN:
         raise RuntimeError("Укажи BOT_TOKEN в настройках.")
 
     await init_db()
@@ -393,6 +402,7 @@ async def main():
                 )
             return
 
+        # Отмена
         if text == "Отмена":
             await delete_session(message.from_user.id)
             await message.answer(
@@ -401,7 +411,13 @@ async def main():
             )
             return
 
+        # Уже идёт отправка — игнорируем повторные нажатия
+        if session["stage"] == "sending":
+            await message.answer("⏳ Уже отправляю, подожди...")
+            return
+
         if session["stage"] == "uploading":
+            # Нажали «Готово»
             if text == "Готово":
                 count = await count_uploads(message.from_user.id)
                 if count == 0:
@@ -410,6 +426,9 @@ async def main():
                         reply_markup=upload_menu(),
                     )
                     return
+
+                # Сразу блокируем повторные нажатия
+                await set_stage(message.from_user.id, "sending")
 
                 uploads = await get_uploads(message.from_user.id)
                 if not uploads:
@@ -430,17 +449,22 @@ async def main():
                         uploads,
                     )
                 except TelegramRetryAfter as error:
+                    # Возвращаем возможность нажать «Готово» снова
+                    await set_stage(message.from_user.id, "uploading")
                     await message.answer(
                         f"Telegram ограничил отправку.\n"
                         f"Подожди {error.retry_after} секунд "
-                        "и повтори попытку."
+                        "и повтори попытку.",
+                        reply_markup=upload_menu(),
                     )
                     return
                 except Exception:
                     logger.exception("Content sending error")
+                    await set_stage(message.from_user.id, "uploading")
                     await message.answer(
                         "Не удалось отправить материалы.\n\n"
-                        "Проверь права бота в группе и попробуй ещё раз."
+                        "Проверь права бота в группе и попробуй ещё раз.",
+                        reply_markup=upload_menu(),
                     )
                     return
 
@@ -453,6 +477,7 @@ async def main():
                 )
                 return
 
+            # Обычный текст (не файл) во время загрузки
             if not is_file_message(message):
                 await message.answer(
                     "Отправь фото, видео или файл.\n"
@@ -461,6 +486,7 @@ async def main():
                 )
                 return
 
+            # Это файл — сохраняем
             await add_upload(
                 message.from_user.id,
                 message.chat.id,
