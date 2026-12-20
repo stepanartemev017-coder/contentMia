@@ -411,7 +411,7 @@ async def main():
             )
             return
 
-        # Уже идёт отправка — игнорируем повторные нажатия
+        # Уже идёт отправка
         if session["stage"] == "sending":
             await message.answer("⏳ Уже отправляю, подожди...")
             return
@@ -427,7 +427,7 @@ async def main():
                     )
                     return
 
-                # Сразу блокируем повторные нажатия
+                # Блокируем повторные нажатия
                 await set_stage(message.from_user.id, "sending")
 
                 uploads = await get_uploads(message.from_user.id)
@@ -449,21 +449,17 @@ async def main():
                         uploads,
                     )
                 except TelegramRetryAfter as error:
-                    # Возвращаем возможность нажать «Готово» снова
                     await set_stage(message.from_user.id, "uploading")
                     await message.answer(
                         f"Telegram ограничил отправку.\n"
-                        f"Подожди {error.retry_after} секунд "
-                        "и повтори попытку.",
+                        f"Подожди {error.retry_after} секунд и попробуй снова.",
                         reply_markup=upload_menu(),
                     )
                     return
-                except Exception:
-                    logger.exception("Content sending error")
+                except Exception as e:
                     await set_stage(message.from_user.id, "uploading")
                     await message.answer(
-                        "Не удалось отправить материалы.\n\n"
-                        "Проверь права бота в группе и попробуй ещё раз.",
+                        f"❌ Ошибка при отправке:\n\n<code>{str(e)}</code>",
                         reply_markup=upload_menu(),
                     )
                     return
@@ -477,7 +473,7 @@ async def main():
                 )
                 return
 
-            # Обычный текст (не файл) во время загрузки
+            # Не файл
             if not is_file_message(message):
                 await message.answer(
                     "Отправь фото, видео или файл.\n"
